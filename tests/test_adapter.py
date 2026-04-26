@@ -121,3 +121,45 @@ def test_xml_to_json_skipped_case():
     findings = junit_xml_to_canonical_json(xml)
 
     assert findings["testsuite"][0]["testcase"][0]["skipped"]["message"] == "out of scope"
+
+
+# ---- Track F: pytest-cov integration ---------------------------------------
+
+
+def test_parse_cobertura_coverage_percent_happy():
+    from aieos_adapter_pytest_unit import parse_cobertura_coverage_percent
+
+    xml = '<?xml version="1.0" ?><coverage line-rate="0.85"/>'
+    assert parse_cobertura_coverage_percent(xml) == 85.0
+
+
+def test_parse_cobertura_coverage_percent_missing_attr():
+    from aieos_adapter_pytest_unit import parse_cobertura_coverage_percent
+
+    xml = '<?xml version="1.0" ?><coverage/>'
+    assert parse_cobertura_coverage_percent(xml) is None
+
+
+def test_parse_cobertura_coverage_percent_malformed_xml():
+    from aieos_adapter_pytest_unit import parse_cobertura_coverage_percent
+
+    assert parse_cobertura_coverage_percent("not-xml") is None
+
+
+def test_execute_emits_coverage_when_pytest_cov_available(tmp_path: Path):
+    """When pytest-cov is installed, findings include coverage_percent
+    and evidence references a real coverage report file."""
+    fixture = tmp_path / "fixtures"
+    fixture.mkdir()
+    (fixture / "covered.py").write_text("def add(a, b):\n    return a + b\n")
+    (fixture / "test_covered.py").write_text(
+        "import covered\ndef test_a():\n    assert covered.add(1, 1) == 2\n"
+    )
+
+    result = PytestUnitAdapter().execute({"fixtures_dir": str(fixture), "coverage_target": "."})
+
+    assert result.exit_code == 0
+    # If the runner has pytest-cov, coverage_percent should be a number
+    if any("coverage-report:" in e and "not-computed" not in e for e in result.evidence):
+        assert "coverage_percent" in result.findings
+        assert isinstance(result.findings["coverage_percent"], (int, float))

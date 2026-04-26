@@ -41,12 +41,18 @@ class PytestUnitAdapter:
                 evidence=["exit-code:2"],
                 exit_code=2,
             )
+
+        # Coverage is computed via pytest-cov when it's importable. The adapter
+        # doesn't take it as a hard dep so test environments without coverage
+        # tooling still get a JUnit report; coverage_percent in findings is
+        # absent in that case and the run validator's min_coverage criterion
+        # falls through to its 'no coverage_percent' diagnostic.
+        coverage_target = inputs.get("coverage_target") or "."
+        coverage_available = _pytest_cov_available(self._python)
+
         with tempfile.TemporaryDirectory() as tmp:
             junit_path = Path(tmp) / "junit.xml"
-            # Running pytest with cwd=fixtures_dir and --rootdir=. produces
-            # clean classnames (e.g., "test_smoke") independent of the caller's
-            # filesystem layout. Without this, pytest walks up to find a
-            # pyproject.toml and classnames leak the full ancestor path.
+            coverage_xml = Path(tmp) / "coverage.xml"
             cmd = [
                 self._python,
                 "-m",
@@ -61,6 +67,14 @@ class PytestUnitAdapter:
                 "-p",
                 "no:cacheprovider",
             ]
+            if coverage_available:
+                cmd.extend(
+                    [
+                        f"--cov={coverage_target}",
+                        f"--cov-report=xml:{coverage_xml}",
+                        "--cov-report=term",
+                    ]
+                )
             proc = subprocess.run(
                 cmd,
                 check=False,
@@ -78,17 +92,52 @@ class PytestUnitAdapter:
                     exit_code=proc.returncode,
                 )
             findings = junit_xml_to_canonical_json(junit_path.read_text())
-            # Coverage is not computed in v1; adapters that want it invoke
-            # pytest-cov and populate findings['coverage_percent'] themselves.
+            coverage_evidence = "coverage-report:not-computed"
+            if coverage_available and coverage_xml.is_file():
+                pct = parse_cobertura_coverage_percent(coverage_xml.read_text())
+                if pct is not None:
+                    findings["coverage_percent"] = pct
+                coverage_evidence = f"coverage-report:{coverage_xml.name}"
             return AdapterResult(
                 findings=findings,
                 evidence=[
                     f"junit-report:{junit_path.name}",
-                    "coverage-report:not-computed",
+                    coverage_evidence,
                     f"exit-code:{proc.returncode}",
                 ],
                 exit_code=0,  # harness's exit_code criterion expects 0 on well-formed output
             )
+
+
+def _pytest_cov_available(python: str) -> bool:
+    """Return True if pytest-cov can be imported by the target python."""
+    proc = subprocess.run(
+        [python, "-c", "import pytest_cov"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    return proc.returncode == 0
+
+
+def parse_cobertura_coverage_percent(xml_text: str) -> float | None:
+    """Extract the line-rate percentage from a Cobertura-format coverage XML.
+
+    pytest-cov's --cov-report=xml emits Cobertura. The root <coverage> element
+    has a line-rate attribute as a fraction (0.0–1.0); we return it as a
+    percent (0–100). Returns None on parse error.
+    """
+    try:
+        root = ET.fromstring(xml_text)
+    except ET.ParseError:
+        return None
+    rate = root.get("line-rate")
+    if rate is None:
+        return None
+    try:
+        return round(float(rate) * 100, 2)
+    except (TypeError, ValueError):
+        return None
 
 
 def junit_xml_to_canonical_json(xml_text: str) -> dict[str, Any]:
