@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aieos-adapter-pytest-unit"
-version = "1.0.0"
+version = "1.0.1"
 description = "AIEOS adapter: test.unit via pytest"
 readme = "README.md"
 license = { file = "LICENSE" }
