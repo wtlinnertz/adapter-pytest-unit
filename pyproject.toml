@@ -10,12 +10,15 @@ readme = "README.md"
 license = { file = "LICENSE" }
 authors = [{ name = "Todd Linnertz" }]
 requires-python = ">=3.11"
-dependencies = []
+# pytest is a runtime requirement: the adapter shells out to `python -m pytest`.
+# It must be present wherever the adapter runs, including the conformance job.
+dependencies = [
+    "pytest>=8.0",
+]
 
 [project.optional-dependencies]
 dev = [
     "ruff>=0.6",
-    "pytest>=8.0",
 ]
 
 [tool.setuptools.packages.find]

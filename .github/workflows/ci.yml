@@ -50,12 +50,9 @@ jobs:
 
       - name: Install adapter
         run: pip install -e adapter
-      - name: Install pytest-cov
-        run: pip install pytest-cov
 
       - name: Run conformance
         id: conformance
-        continue-on-error: true
         uses: wtlinnertz/aieos-governance-foundation/.github/actions/run-conformance@main
         with:
           adapter-id: adapter-pytest-unit
